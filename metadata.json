@@ -1,0 +1,6 @@
+{
+  "name": "Real Casino Hub",
+  "description": "Multi-game hub featuring Crash, Chicken Road, Classic Slots, Mines, Dice, wallet deposits/withdrawals, and an admin control dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

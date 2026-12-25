@@ -1,0 +1,603 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Global Default Deny ---
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          'email_verified' in request.auth.token &&
+          'email' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'zainalizain2399@gmail.com'
+        )
+      );
+    }
+
+    function isValidStaffEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 120 &&
+        id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string;
+    }
+
+    function isActiveStaff() {
+      return hasVerifiedEmail() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/staff/$(request.auth.token.email.lower())).data.active == true;
+    }
+
+    function hasStaffRole(role) {
+      return isActiveStaff() &&
+        get(/databases/$(database)/documents/staff/$(request.auth.token.email.lower())).data.role == role;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.walletBalance is number && data.walletBalance >= 0 && data.walletBalance <= 100000000 &&
+        data.totalDeposited is number && data.totalDeposited >= 0 && data.totalDeposited <= 100000000 &&
+        data.totalWithdrawn is number && data.totalWithdrawn >= 0 && data.totalWithdrawn <= 100000000 &&
+        data.totalWagered is number && data.totalWagered >= 0 && data.totalWagered <= 1000000000 &&
+        data.totalWon is number && data.totalWon >= 0 && data.totalWon <= 1000000000 &&
+        data.accountStatus in ['active', 'suspended'] &&
+        (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 40)) &&
+        (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 40)) &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 20)) &&
+        (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 6)) &&
+        (!('emailVerified' in data) || (data.emailVerified is bool)) &&
+        (!('phoneVerified' in data) || (data.phoneVerified is bool)) &&
+        (!('role' in data) || (data.role in ['player', 'admin'])) &&
+        (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 20)) &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20)) &&
+        (!('referralCount' in data) || (data.referralCount is number && data.referralCount >= 0)) &&
+        (!('referralEarnings' in data) || (data.referralEarnings is number && data.referralEarnings >= 0 && data.referralEarnings <= 100000000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppConfig(data) {
+      return data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
+        data.minBet is number && data.minBet >= 1 && data.minBet <= 100000 &&
+        data.maxBet is number && data.maxBet >= data.minBet && data.maxBet <= 10000000 &&
+        data.minDeposit is number && data.minDeposit >= 10 && data.minDeposit <= 1000000 &&
+        data.minWithdraw is number && data.minWithdraw >= 10 && data.minWithdraw <= 1000000 &&
+        data.depositsEnabled is bool &&
+        data.withdrawalsEnabled is bool &&
+        data.crashEnabled is bool &&
+        data.elevatorEnabled is bool &&
+        data.chickenEnabled is bool &&
+        data.ludoEnabled is bool &&
+        data.slotsEnabled is bool &&
+        data.teenPattiEnabled is bool &&
+        data.dragonTigerEnabled is bool &&
+        data.plinkoEnabled is bool &&
+        data.minesEnabled is bool &&
+        data.diceEnabled is bool &&
+        data.wheelEnabled is bool &&
+        data.coinFlipEnabled is bool &&
+        data.crashPatternMode in ['balanced', 'high_volatility', 'low_risk'] &&
+        data.crashPaused is bool &&
+        data.crashManualTarget is number && data.crashManualTarget >= 0 && data.crashManualTarget <= 1000 &&
+        data.crashForceTriggerId is number && data.crashForceTriggerId >= 0 &&
+        data.elevatorManualMode is bool &&
+        data.elevatorManualRunning is bool &&
+        data.elevatorManualTarget is number && data.elevatorManualTarget >= 0 && data.elevatorManualTarget <= 500 &&
+        data.elevatorForceDropId is number && data.elevatorForceDropId >= 0 &&
+        data.houseEdgeChicken is number && data.houseEdgeChicken >= 0 && data.houseEdgeChicken <= 50 &&
+        data.easypaisaNumber is string && data.easypaisaNumber.size() <= 30 &&
+        data.easypaisaTitle is string && data.easypaisaTitle.size() <= 80 &&
+        data.jazzcashNumber is string && data.jazzcashNumber.size() <= 30 &&
+        data.jazzcashTitle is string && data.jazzcashTitle.size() <= 80 &&
+        data.paykassmaMerchantId is string && data.paykassmaMerchantId.size() <= 120 &&
+        data.paykassmaApiBaseUrl is string && data.paykassmaApiBaseUrl.size() <= 250 &&
+        data.paykassmaWebhookUrl is string && data.paykassmaWebhookUrl.size() <= 250 &&
+        data.paykassmaSandboxMode is bool &&
+        data.paykassmaEnabled is bool &&
+        data.qrPayload is string && data.qrPayload.size() <= 500 &&
+        data.requireConfiguredGateway is bool &&
+        (!('crashManualMode' in data) || (data.crashManualMode is bool)) &&
+        (!('crashManualRunning' in data) || (data.crashManualRunning is bool)) &&
+        (!('welcomeBonusEnabled' in data) || (data.welcomeBonusEnabled is bool)) &&
+        (!('welcomeBonusAmount' in data) || (data.welcomeBonusAmount is number && data.welcomeBonusAmount >= 0 && data.welcomeBonusAmount <= 100000)) &&
+        (!('referralEnabled' in data) || (data.referralEnabled is bool)) &&
+        (!('referralCommissionPercent' in data) || (data.referralCommissionPercent is number && data.referralCommissionPercent >= 0 && data.referralCommissionPercent <= 50)) &&
+        (!('referralFixedBonus' in data) || (data.referralFixedBonus is number && data.referralFixedBonus >= 0 && data.referralFixedBonus <= 100000)) &&
+        (!('referralMinDeposit' in data) || (data.referralMinDeposit is number && data.referralMinDeposit >= 0 && data.referralMinDeposit <= 1000000)) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentGateway(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.provider in ['paykassma', 'easypaisa', 'jazzcash', 'safepay', 'bank_transfer', 'stripe', 'custom_api'] &&
+        data.mode in ['sandbox', 'live'] &&
+        data.enabled is bool &&
+        data.apiEndpointUrl is string && data.apiEndpointUrl.size() <= 300 &&
+        (data.apiEndpointUrl == '' || data.apiEndpointUrl.matches('^https://[^\\s]+$')) &&
+        data.webhookUrl is string && data.webhookUrl.size() <= 300 &&
+        (data.webhookUrl == '' || data.webhookUrl.matches('^https://[^\\s]+$')) &&
+        data.merchantId is string && data.merchantId.size() <= 120 &&
+        data.publicKey is string && data.publicKey.size() <= 200 &&
+        data.secretEnvKeyName is string && data.secretEnvKeyName.size() <= 80 &&
+        data.accountNumber is string && data.accountNumber.size() <= 40 &&
+        data.accountTitle is string && data.accountTitle.size() <= 80 &&
+        data.minAmount is number && data.minAmount >= 0 && data.minAmount <= 10000000 &&
+        data.maxAmount is number && data.maxAmount >= data.minAmount && data.maxAmount <= 100000000 &&
+        data.instructions is string && data.instructions.size() <= 400 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+        data.type in ['deposit', 'withdrawal'] &&
+        data.method in ['easypaisa', 'jazzcash', 'paykassma'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 5000000 &&
+        data.accountNumber is string && data.accountNumber.size() >= 4 && data.accountNumber.size() <= 40 &&
+        data.accountTitle is string && data.accountTitle.size() >= 2 && data.accountTitle.size() <= 80 &&
+        data.referenceId is string && data.referenceId.size() <= 80 &&
+        data.status in ['pending', 'completed', 'rejected'] &&
+        data.adminNote is string && data.adminNote.size() <= 250 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBetRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.maskedPlayer is string && data.maskedPlayer.size() >= 2 && data.maskedPlayer.size() <= 30 &&
+        data.game in ['crash', 'elevator', 'chicken', 'ludo', 'slots', 'teen_patti', 'dragon_tiger', 'plinko', 'mines', 'dice', 'wheel', 'coin_flip'] &&
+        data.betAmount is number && data.betAmount > 0 && data.betAmount <= 10000000 &&
+        data.multiplier is number && data.multiplier >= 0 && data.multiplier <= 10000 &&
+        data.payout is number && data.payout >= 0 && data.payout <= 100000000 &&
+        data.commission is number && data.commission >= 0 && data.commission <= 5000000 &&
+        data.outcome in ['won', 'lost', 'cashed_out'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCrashRound(data) {
+      return data.roundNumber is number && data.roundNumber >= 1 &&
+        data.crashPoint is number && data.crashPoint >= 1.0 && data.crashPoint <= 1000.0 &&
+        data.patternSlot is number && data.patternSlot >= 0 && data.patternSlot <= 95 &&
+        data.mode in ['auto', 'manual'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLudoRoom(data) {
+      return data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 60 &&
+        data.guestUid is string && data.guestUid.size() <= 128 &&
+        data.guestName is string && data.guestName.size() <= 60 &&
+        data.stake is number && data.stake >= 0 && data.stake <= 1000000 &&
+        data.hostPos is number && data.hostPos >= 0 && data.hostPos <= 56 &&
+        data.guestPos is number && data.guestPos >= 0 && data.guestPos <= 56 &&
+        data.turnUid is string && data.turnUid.size() <= 128 &&
+        data.lastDice is number && data.lastDice >= 0 && data.lastDice <= 6 &&
+        data.status in ['waiting', 'active', 'finished'] &&
+        data.winnerUid is string && data.winnerUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetUserId is string && data.targetUserId.size() <= 128 &&
+        data.details is string && data.details.size() <= 300 &&
+        data.amountDelta is number &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidGameEntry(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 40 &&
+        data.subtitle is string && data.subtitle.size() <= 60 &&
+        data.category in ['hot', 'classic', 'arcade'] &&
+        data.engineType in ['crash', 'elevator', 'chicken', 'ludo', 'slots', 'teen_patti', 'dragon_tiger', 'dice', 'plinko', 'mines', 'wheel', 'coin_flip'] &&
+        data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
+        data.minBet is number && data.minBet >= 1 && data.minBet <= 100000 &&
+        data.maxBet is number && data.maxBet >= data.minBet && data.maxBet <= 10000000 &&
+        data.enabled is bool &&
+        data.featured is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStaffMember(data) {
+      return data.email is string && isValidStaffEmailId(data.email) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+        data.role in ['camera_operator', 'match_operator', 'game_host', 'finance_viewer'] &&
+        data.active is bool &&
+        data.assignedArea is string && data.assignedArea.size() <= 80 &&
+        data.notes is string && data.notes.size() <= 200 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLiveMatch(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+        data.sport is string && data.sport.size() >= 2 && data.sport.size() <= 40 &&
+        data.teamA is string && data.teamA.size() >= 1 && data.teamA.size() <= 50 &&
+        data.teamB is string && data.teamB.size() >= 1 && data.teamB.size() <= 50 &&
+        data.oddsA is number && data.oddsA >= 1.01 && data.oddsA <= 100 &&
+        data.oddsB is number && data.oddsB >= 1.01 && data.oddsB <= 100 &&
+        data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
+        data.streamUrl is string && data.streamUrl.size() <= 500 &&
+        (data.streamUrl == '' || data.streamUrl.matches('^https://[^\\s]+$')) &&
+        (!('cameraSourceType' in data) || (data.cameraSourceType in ['device_back', 'device_front', 'external_usb', 'external_https'])) &&
+        (!('cameraLabel' in data) || (data.cameraLabel is string && data.cameraLabel.size() <= 80)) &&
+        data.status in ['upcoming', 'live', 'locked', 'settled', 'cancelled'] &&
+        data.winner in ['', 'team_a', 'team_b', 'draw'] &&
+        data.scoreA is string && data.scoreA.size() <= 30 &&
+        data.scoreB is string && data.scoreB.size() <= 30 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMatchBet(data) {
+      return data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 128 &&
+        data.matchTitle is string && data.matchTitle.size() >= 1 && data.matchTitle.size() <= 100 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+        data.selectedTeam in ['team_a', 'team_b'] &&
+        data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 50 &&
+        data.betAmount is number && data.betAmount > 0 && data.betAmount <= 10000000 &&
+        data.odds is number && data.odds >= 1.01 && data.odds <= 100 &&
+        data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
+        data.potentialPayout is number && data.potentialPayout >= 0 && data.potentialPayout <= 100000000 &&
+        data.actualPayout is number && data.actualPayout >= 0 && data.actualPayout <= 100000000 &&
+        data.status in ['pending', 'won', 'lost', 'refunded'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- /admins/{adminUid} ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // --- /staff/{staffEmail} (Role-based access control managed strictly by Admin) ---
+    match /staff/{staffEmail} {
+      allow get: if isValidStaffEmailId(staffEmail) && (
+        isAdmin() ||
+        (hasVerifiedEmail() && request.auth.token.email.lower() == staffEmail)
+      );
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin() &&
+        isValidStaffEmailId(staffEmail) &&
+        incoming().keys().hasAll(['email', 'displayName', 'role', 'active', 'assignedArea', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['email', 'displayName', 'role', 'active', 'assignedArea', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        incoming().email == staffEmail &&
+        isValidStaffMember(incoming());
+
+      allow delete: if isAdmin() && isValidStaffEmailId(staffEmail);
+    }
+
+    // --- /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'email', 'walletBalance', 'totalDeposited', 'totalWithdrawn', 'totalWagered', 'totalWon', 'accountStatus', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'firstName', 'lastName', 'phoneNumber', 'countryCode', 'email', 'emailVerified', 'phoneVerified', 'role', 'walletBalance', 'totalDeposited', 'totalWithdrawn', 'totalWagered', 'totalWon', 'accountStatus', 'referralCode', 'referredByCode', 'referralCount', 'referralEarnings', 'createdAt', 'updatedAt']) &&
+        incoming().userId == request.auth.uid &&
+        incoming().walletBalance == 0 &&
+        incoming().totalDeposited == 0 &&
+        incoming().totalWithdrawn == 0 &&
+        incoming().totalWagered == 0 &&
+        incoming().totalWon == 0 &&
+        incoming().accountStatus == 'active' &&
+        (!('role' in incoming()) || incoming().role == 'player') &&
+        (!('phoneVerified' in incoming()) || incoming().phoneVerified == false) &&
+        (!('referralCount' in incoming()) || incoming().referralCount == 0) &&
+        (!('referralEarnings' in incoming()) || incoming().referralEarnings == 0) &&
+        (!('emailVerified' in incoming()) || incoming().emailVerified == ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'firstName', 'lastName', 'phoneNumber', 'countryCode', 'emailVerified', 'phoneVerified', 'role', 'walletBalance', 'totalDeposited', 'totalWithdrawn', 'totalWagered', 'totalWon', 'accountStatus', 'referralCode', 'referredByCode', 'referralCount', 'referralEarnings', 'updatedAt'])) ||
+          (isOwner(userId) &&
+            existing().accountStatus == 'active' &&
+            incoming().totalDeposited == existing().totalDeposited &&
+            incoming().totalWithdrawn == existing().totalWithdrawn &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().email == existing().email &&
+            (!('referredByCode' in incoming().diff(existing()).affectedKeys()) ||
+              !('referredByCode' in existing()) || existing().referredByCode == '') &&
+            (!('emailVerified' in incoming().diff(existing()).affectedKeys()) ||
+              incoming().emailVerified == ('email_verified' in request.auth.token && request.auth.token.email_verified == true)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'firstName', 'lastName', 'phoneNumber', 'countryCode', 'emailVerified', 'referralCode', 'referredByCode', 'walletBalance', 'totalWagered', 'totalWon', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // --- /app_config/{configId} ---
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        incoming().keys().hasAll(['commissionPercent', 'minBet', 'maxBet', 'minDeposit', 'minWithdraw', 'depositsEnabled', 'withdrawalsEnabled', 'crashEnabled', 'elevatorEnabled', 'chickenEnabled', 'ludoEnabled', 'slotsEnabled', 'teenPattiEnabled', 'dragonTigerEnabled', 'plinkoEnabled', 'minesEnabled', 'diceEnabled', 'wheelEnabled', 'coinFlipEnabled', 'crashPatternMode', 'crashPaused', 'crashManualTarget', 'crashForceTriggerId', 'elevatorManualMode', 'elevatorManualRunning', 'elevatorManualTarget', 'elevatorForceDropId', 'houseEdgeChicken', 'easypaisaNumber', 'easypaisaTitle', 'jazzcashNumber', 'jazzcashTitle', 'paykassmaMerchantId', 'paykassmaApiBaseUrl', 'paykassmaWebhookUrl', 'paykassmaSandboxMode', 'paykassmaEnabled', 'qrPayload', 'requireConfiguredGateway', 'updatedAt']) &&
+        incoming().keys().hasOnly(['commissionPercent', 'minBet', 'maxBet', 'minDeposit', 'minWithdraw', 'depositsEnabled', 'withdrawalsEnabled', 'crashEnabled', 'elevatorEnabled', 'chickenEnabled', 'ludoEnabled', 'slotsEnabled', 'teenPattiEnabled', 'dragonTigerEnabled', 'plinkoEnabled', 'minesEnabled', 'diceEnabled', 'wheelEnabled', 'coinFlipEnabled', 'crashPatternMode', 'crashPaused', 'crashManualMode', 'crashManualRunning', 'crashManualTarget', 'crashForceTriggerId', 'elevatorManualMode', 'elevatorManualRunning', 'elevatorManualTarget', 'elevatorForceDropId', 'houseEdgeChicken', 'welcomeBonusEnabled', 'welcomeBonusAmount', 'referralEnabled', 'referralCommissionPercent', 'referralFixedBonus', 'referralMinDeposit', 'easypaisaNumber', 'easypaisaTitle', 'jazzcashNumber', 'jazzcashTitle', 'paykassmaMerchantId', 'paykassmaApiBaseUrl', 'paykassmaWebhookUrl', 'paykassmaSandboxMode', 'paykassmaEnabled', 'qrPayload', 'requireConfiguredGateway', 'updatedAt']) &&
+        isValidAppConfig(incoming());
+
+      allow update: if isValidId(configId) &&
+        incoming().keys().hasAll(['commissionPercent', 'minBet', 'maxBet', 'minDeposit', 'minWithdraw', 'depositsEnabled', 'withdrawalsEnabled', 'crashEnabled', 'elevatorEnabled', 'chickenEnabled', 'ludoEnabled', 'slotsEnabled', 'teenPattiEnabled', 'dragonTigerEnabled', 'plinkoEnabled', 'minesEnabled', 'diceEnabled', 'wheelEnabled', 'coinFlipEnabled', 'crashPatternMode', 'crashPaused', 'crashManualTarget', 'crashForceTriggerId', 'elevatorManualMode', 'elevatorManualRunning', 'elevatorManualTarget', 'elevatorForceDropId', 'houseEdgeChicken', 'easypaisaNumber', 'easypaisaTitle', 'jazzcashNumber', 'jazzcashTitle', 'paykassmaMerchantId', 'paykassmaApiBaseUrl', 'paykassmaWebhookUrl', 'paykassmaSandboxMode', 'paykassmaEnabled', 'qrPayload', 'requireConfiguredGateway', 'updatedAt']) &&
+        incoming().keys().hasOnly(['commissionPercent', 'minBet', 'maxBet', 'minDeposit', 'minWithdraw', 'depositsEnabled', 'withdrawalsEnabled', 'crashEnabled', 'elevatorEnabled', 'chickenEnabled', 'ludoEnabled', 'slotsEnabled', 'teenPattiEnabled', 'dragonTigerEnabled', 'plinkoEnabled', 'minesEnabled', 'diceEnabled', 'wheelEnabled', 'coinFlipEnabled', 'crashPatternMode', 'crashPaused', 'crashManualMode', 'crashManualRunning', 'crashManualTarget', 'crashForceTriggerId', 'elevatorManualMode', 'elevatorManualRunning', 'elevatorManualTarget', 'elevatorForceDropId', 'houseEdgeChicken', 'welcomeBonusEnabled', 'welcomeBonusAmount', 'referralEnabled', 'referralCommissionPercent', 'referralFixedBonus', 'referralMinDeposit', 'easypaisaNumber', 'easypaisaTitle', 'jazzcashNumber', 'jazzcashTitle', 'paykassmaMerchantId', 'paykassmaApiBaseUrl', 'paykassmaWebhookUrl', 'paykassmaSandboxMode', 'paykassmaEnabled', 'qrPayload', 'requireConfiguredGateway', 'updatedAt']) &&
+        isValidAppConfig(incoming()) &&
+        (
+          isAdmin() ||
+          (hasStaffRole('game_host') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'crashEnabled', 'elevatorEnabled', 'chickenEnabled', 'ludoEnabled',
+              'slotsEnabled', 'teenPattiEnabled', 'dragonTigerEnabled', 'plinkoEnabled',
+              'minesEnabled', 'diceEnabled', 'wheelEnabled', 'coinFlipEnabled',
+              'crashPatternMode', 'crashPaused', 'crashManualMode', 'crashManualRunning',
+              'crashManualTarget', 'crashForceTriggerId', 'elevatorManualMode',
+              'elevatorManualRunning', 'elevatorManualTarget', 'elevatorForceDropId',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // --- /payment_gateways/{gatewayId} (Non-secret gateway metadata only) ---
+    match /payment_gateways/{gatewayId} {
+      allow get: if isValidId(gatewayId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create, update: if isAdmin() &&
+        isValidId(gatewayId) &&
+        incoming().keys().hasAll(['name', 'provider', 'mode', 'enabled', 'apiEndpointUrl', 'webhookUrl', 'merchantId', 'publicKey', 'secretEnvKeyName', 'accountNumber', 'accountTitle', 'minAmount', 'maxAmount', 'instructions', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'provider', 'mode', 'enabled', 'apiEndpointUrl', 'webhookUrl', 'merchantId', 'publicKey', 'secretEnvKeyName', 'accountNumber', 'accountTitle', 'minAmount', 'maxAmount', 'instructions', 'createdAt', 'updatedAt']) &&
+        isValidPaymentGateway(incoming());
+
+      allow delete: if isAdmin() && isValidId(gatewayId);
+    }
+
+    // --- /wallet_transactions/{txId} ---
+    match /wallet_transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin() || hasStaffRole('finance_viewer'));
+      allow list: if isAdmin() || hasStaffRole('finance_viewer') || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(txId) &&
+        incoming().keys().hasAll(['userId', 'userEmail', 'userName', 'type', 'method', 'amount', 'accountNumber', 'accountTitle', 'referenceId', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'userEmail', 'userName', 'type', 'method', 'amount', 'accountNumber', 'accountTitle', 'referenceId', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        isValidWalletTransaction(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(txId) &&
+        isValidWalletTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().type == existing().type &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'pending' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // --- /bet_history/{betId} ---
+    match /bet_history/{betId} {
+      allow get: if isValidId(betId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(betId) &&
+        incoming().keys().hasAll(['userId', 'maskedPlayer', 'game', 'betAmount', 'multiplier', 'payout', 'commission', 'outcome', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'maskedPlayer', 'game', 'betAmount', 'multiplier', 'payout', 'commission', 'outcome', 'createdAt']) &&
+        incoming().userId == request.auth.uid &&
+        isValidBetRecord(incoming());
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(betId);
+    }
+
+    // --- /crash_rounds/{roundId} ---
+    match /crash_rounds/{roundId} {
+      allow get: if isValidId(roundId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isAdmin() &&
+        isValidId(roundId) &&
+        incoming().keys().hasAll(['roundNumber', 'crashPoint', 'patternSlot', 'mode', 'createdAt']) &&
+        incoming().keys().hasOnly(['roundNumber', 'crashPoint', 'patternSlot', 'mode', 'createdAt']) &&
+        isValidCrashRound(incoming());
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(roundId);
+    }
+
+    // --- /ludo_rooms/{roomId} ---
+    match /ludo_rooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn() && (
+        existing().status == 'waiting' ||
+        existing().hostUid == request.auth.uid ||
+        existing().guestUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.status == 'waiting');
+
+      allow create: if isSignedIn() &&
+        isValidId(roomId) &&
+        incoming().keys().hasAll(['roomCode', 'hostUid', 'hostName', 'guestUid', 'guestName', 'stake', 'hostPos', 'guestPos', 'turnUid', 'lastDice', 'status', 'winnerUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['roomCode', 'hostUid', 'hostName', 'guestUid', 'guestName', 'stake', 'hostPos', 'guestPos', 'turnUid', 'lastDice', 'status', 'winnerUid', 'createdAt', 'updatedAt']) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().guestUid == '' &&
+        incoming().status == 'waiting' &&
+        incoming().hostPos == 0 &&
+        incoming().guestPos == 0 &&
+        isValidLudoRoom(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(roomId) &&
+        isValidLudoRoom(incoming()) &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().stake == existing().stake &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          // Guest joins waiting room
+          (existing().status == 'waiting' &&
+            existing().guestUid == '' &&
+            existing().hostUid != request.auth.uid &&
+            incoming().guestUid == request.auth.uid &&
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'status', 'updatedAt'])) ||
+          // Active turn move by host or guest
+          (existing().status == 'active' &&
+            (request.auth.uid == existing().hostUid || request.auth.uid == existing().guestUid) &&
+            request.auth.uid == existing().turnUid &&
+            incoming().guestUid == existing().guestUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['hostPos', 'guestPos', 'turnUid', 'lastDice', 'status', 'winnerUid', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(roomId) && isSignedIn() && (existing().hostUid == request.auth.uid || isAdmin());
+    }
+
+    // --- /games/{gameId} (Admin-managed dynamic game catalog) ---
+    match /games/{gameId} {
+      allow get: if isValidId(gameId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create, update: if isAdmin() &&
+        isValidId(gameId) &&
+        incoming().keys().hasAll(['title', 'subtitle', 'category', 'engineType', 'commissionPercent', 'minBet', 'maxBet', 'enabled', 'featured', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'subtitle', 'category', 'engineType', 'commissionPercent', 'minBet', 'maxBet', 'enabled', 'featured', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        isValidGameEntry(incoming());
+
+      allow delete: if isAdmin() && isValidId(gameId);
+    }
+
+    // --- /live_matches/{matchId} (Admin & authorized staff live sports matches) ---
+    match /live_matches/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if (isAdmin() || hasStaffRole('match_operator')) &&
+        isValidId(matchId) &&
+        incoming().keys().hasAll(['title', 'sport', 'teamA', 'teamB', 'oddsA', 'oddsB', 'commissionPercent', 'streamUrl', 'status', 'winner', 'scoreA', 'scoreB', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'sport', 'teamA', 'teamB', 'oddsA', 'oddsB', 'commissionPercent', 'streamUrl', 'cameraSourceType', 'cameraLabel', 'status', 'winner', 'scoreA', 'scoreB', 'createdAt', 'updatedAt']) &&
+        isValidLiveMatch(incoming());
+
+      allow update: if isValidId(matchId) &&
+        incoming().keys().hasAll(['title', 'sport', 'teamA', 'teamB', 'oddsA', 'oddsB', 'commissionPercent', 'streamUrl', 'status', 'winner', 'scoreA', 'scoreB', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'sport', 'teamA', 'teamB', 'oddsA', 'oddsB', 'commissionPercent', 'streamUrl', 'cameraSourceType', 'cameraLabel', 'status', 'winner', 'scoreA', 'scoreB', 'createdAt', 'updatedAt']) &&
+        isValidLiveMatch(incoming()) &&
+        (
+          isAdmin() ||
+          (hasStaffRole('match_operator') && incoming().status != 'settled') ||
+          (hasStaffRole('camera_operator') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['streamUrl', 'cameraSourceType', 'cameraLabel', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(matchId);
+    }
+
+    // --- /match_bets/{betId} (Player bets on live matches; settled by admin only) ---
+    match /match_bets/{betId} {
+      allow get: if isValidId(betId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin() || hasStaffRole('match_operator'));
+      allow list: if isAdmin() || hasStaffRole('match_operator') || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(betId) &&
+        incoming().keys().hasAll(['matchId', 'matchTitle', 'userId', 'userName', 'selectedTeam', 'teamName', 'betAmount', 'odds', 'commissionPercent', 'potentialPayout', 'actualPayout', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['matchId', 'matchTitle', 'userId', 'userName', 'selectedTeam', 'teamName', 'betAmount', 'odds', 'commissionPercent', 'potentialPayout', 'actualPayout', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().actualPayout == 0 &&
+        isValidMatchBet(incoming());
+
+      allow update: if isAdmin() &&
+        isValidId(betId) &&
+        isValidMatchBet(incoming()) &&
+        incoming().matchId == existing().matchId &&
+        incoming().userId == existing().userId &&
+        incoming().betAmount == existing().betAmount &&
+        incoming().selectedTeam == existing().selectedTeam &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'pending' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actualPayout', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(betId);
+    }
+
+    // --- /admin_audit_logs/{logId} ---
+    match /admin_audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        incoming().keys().hasAll(['adminUid', 'action', 'targetUserId', 'details', 'amountDelta', 'createdAt']) &&
+        incoming().keys().hasOnly(['adminUid', 'action', 'targetUserId', 'details', 'amountDelta', 'createdAt']) &&
+        incoming().adminUid == request.auth.uid &&
+        isValidAdminAuditLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}
