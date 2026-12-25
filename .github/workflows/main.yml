@@ -35,25 +35,43 @@ jobs:
             { yes || true; } | sudo "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0"
           fi
 
-      - name: Setup Gradle
+      - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Restore debug keystore when available
+      - name: Locate Android project & restore debug keystore
         run: |
-          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          SETTINGS_FILE="$(find . -maxdepth 4 -name 'settings.gradle.kts' -o -name 'settings.gradle' | head -n 1 || true)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Could not find settings.gradle.kts in repository!"
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=${PROJECT_DIR}" >> "$GITHUB_ENV"
+          echo "Found Android project at: ${PROJECT_DIR}"
+          ls -la "${PROJECT_DIR}"
+          if [ -f "${PROJECT_DIR}/debug.keystore.base64" ] && [ ! -f "${PROJECT_DIR}/debug.keystore" ]; then
+            tr -d '\r\n ' < "${PROJECT_DIR}/debug.keystore.base64" | base64 -d > "${PROJECT_DIR}/debug.keystore"
+            echo "Restored debug.keystore inside ${PROJECT_DIR}"
           fi
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
-
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            echo "gradlew not found; building with installed Gradle 9.3.1..."
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Real-Casino-Hub-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
