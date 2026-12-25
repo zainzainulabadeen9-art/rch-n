@@ -51,7 +51,6 @@ jobs:
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=${PROJECT_DIR}" >> "$GITHUB_ENV"
           echo "Found Android project at: ${PROJECT_DIR}"
-          ls -la "${PROJECT_DIR}"
           if [ -f "${PROJECT_DIR}/debug.keystore.base64" ] && [ ! -f "${PROJECT_DIR}/debug.keystore" ]; then
             tr -d '\r\n ' < "${PROJECT_DIR}/debug.keystore.base64" | base64 -d > "${PROJECT_DIR}/debug.keystore"
             echo "Restored debug.keystore inside ${PROJECT_DIR}"
@@ -59,13 +58,23 @@ jobs:
 
       - name: Build Debug APK
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          GRADLE_OPTS: "-Xmx3g -Dfile.encoding=UTF-8"
         run: |
+          set +e
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --max-workers=2 -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" > /tmp/gradle_build.log 2>&1
+            STATUS=$?
           else
-            echo "gradlew not found; building with installed Gradle 9.3.1..."
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleDebug --no-daemon --no-configuration-cache --max-workers=2 -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" > /tmp/gradle_build.log 2>&1
+            STATUS=$?
+          fi
+          cat /tmp/gradle_build.log
+          if [ "$STATUS" -ne 0 ]; then
+            echo "=== EXACT ERROR SUMMARY ==="
+            grep -nE "FAILURE:|What went wrong:|Execution failed|FAILED|^e: |error:|Exception|Caused by:" /tmp/gradle_build.log | head -n 40 || true
+            exit "$STATUS"
           fi
 
       - name: Upload APK
